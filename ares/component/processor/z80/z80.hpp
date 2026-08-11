@@ -7,6 +7,11 @@ namespace ares {
 struct Z80 {
   struct Bus {
     virtual auto read(n16 address) -> n8 = 0;
+
+    //fetch of an opcode byte (M1 cycle). defaults to read() so existing systems are unaffected;
+    //override only when opcodes live in a different address space than data, as on boards with
+    //Capcom "Kabuki" encrypted Z80 program ROMs.
+    virtual auto readOpcode(n16 address) -> n8 { return read(address); }
     virtual auto write(n16 address, n8 data) -> void = 0;
 
     virtual auto in(n16 address) -> n8 = 0;

@@ -175,11 +175,11 @@ template<u32 Size, bool hold, bool fast> auto M68000::read(EffectiveAddress& ea)
   }
 
   case ProgramCounterIndirectWithDisplacement: {
-    return read<Size>(ea.address);
+    return readProgram<Size>(ea.address);
   }
 
   case ProgramCounterIndirectWithIndex: {
-    return read<Size>(ea.address);
+    return readProgram<Size>(ea.address);
   }
 
   case Immediate: {

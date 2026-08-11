@@ -8,6 +8,11 @@ struct M68000 {
   virtual auto idle(u32 clocks) -> void = 0;
   virtual auto wait(u32 clocks) -> void = 0;
   virtual auto read(n1 upper, n1 lower, n24 address, n16 data = 0) -> n16 = 0;
+
+  //fetch of an instruction word through the prefetch queue. defaults to read() so existing systems
+  //are unaffected; override only when instruction words live in a different address space than
+  //data, as on Capcom CPS2 boards where the 68000 program ROM is encrypted.
+  virtual auto readOpcode(n24 address) -> n16 { return read(1, 1, address); }
   virtual auto write(n1 upper, n1 lower, n24 address, n16 data) -> void = 0;
   virtual auto lockable() -> bool { return true; }
 
@@ -97,6 +102,7 @@ struct M68000 {
 
   //memory.cpp
   template<u32 Size> auto read(n32 addr) -> n32;
+  template<u32 Size> auto readProgram(n32 addr) -> n32;
   template<u32 Size, bool Order = 0> auto write(n32 addr, n32 data) -> void;
   template<u32 Size> auto extension() -> n32;
   auto prefetch() -> n16;

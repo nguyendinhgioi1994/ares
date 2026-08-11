@@ -79,7 +79,7 @@ template<> auto M68000::write<Long, Reverse>(n32 address, n32 data) -> void {
 template<> auto M68000::extension<Byte>() -> n32 {
   wait(4);
   r.ir  = r.irc;
-  r.irc = read(1, 1, r.pc & ~1);
+  r.irc = readOpcode(r.pc & ~1);
   r.pc += 2;
   return (n8)r.ir;
 }
@@ -87,7 +87,7 @@ template<> auto M68000::extension<Byte>() -> n32 {
 template<> auto M68000::extension<Word>() -> n32 {
   wait(4);
   r.ir  = r.irc;
-  r.irc = read(1, 1, r.pc & ~1);
+  r.irc = readOpcode(r.pc & ~1);
   r.pc += 2;
   return r.ir;
 }
@@ -98,12 +98,37 @@ template<> auto M68000::extension<Long>() -> n32 {
   return hi << 16 | lo << 0;
 }
 
+//program-space reads: PC-relative addressing modes drive the function code lines as PROGRAM, not
+//data, so boards that decrypt only the program space must see these through readOpcode().
+//defaults are identical to read<>() when readOpcode() is not overridden.
+
+template<> auto M68000::readProgram<Byte>(n32 address) -> n32 {
+  wait(4);
+  if(address & 1) {
+    return readOpcode(address & ~1).byte(0);
+  } else {
+    return readOpcode(address & ~1).byte(1);
+  }
+}
+
+template<> auto M68000::readProgram<Word>(n32 address) -> n32 {
+  wait(4);
+  return readOpcode(address & ~1);
+}
+
+template<> auto M68000::readProgram<Long>(n32 address) -> n32 {
+  wait(4);
+  n32 data    = readOpcode(address + 0 & ~1) << 16;
+  wait(4);
+  return data | readOpcode(address + 2 & ~1) <<  0;
+}
+
 //
 
 auto M68000::prefetch() -> n16 {
   wait(4);
   r.ir  = r.irc;
-  r.irc = read(1, 1, r.pc & ~1);
+  r.irc = readOpcode(r.pc & ~1);
   r.pc += 2;
   return r.ir;
 }
