@@ -70,8 +70,11 @@ NALL_HEADER_INLINE auto user() -> string {
   string result = (const char*)utf8_t(path);
   result.transform("\\", "/");
   #else
+  // iOS: app sandbox KHÔNG có passwd entry nên getpwuid(getuid()) trả nullptr; deref pw_dir sẽ
+  // SIGSEGV NGAY lúc static-init của mia (trước main). Rớt về $HOME (iOS trỏ vào thư mục sandbox).
   struct passwd* userinfo = getpwuid(getuid());
-  string result = userinfo->pw_dir;
+  string result = userinfo ? userinfo->pw_dir : "";
+  if(!result) if(const char* home = getenv("HOME")) result = home;
   #endif
   if(!result) result = ".";
   if(!result.endsWith("/")) result.append("/");
@@ -121,21 +124,25 @@ NALL_HEADER_INLINE auto userSettings() -> string {
 }
 
 NALL_HEADER_INLINE auto userData() -> string {
-  #if defined(PLATFORM_WINDOWS)
-  wchar_t path[PATH_MAX] = L"";
-  SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, path);
-  string result = (const char*)utf8_t(path);
-  result.transform("\\", "/");
-  #elif defined(PLATFORM_MACOS)
-  string result = {Path::user(), "Library/Application Support/"};
-  #else
+  // XDG_DATA_HOME ưu tiên trên MỌI nền tảng: đây là cách app trỏ ares vào thư mục database riêng
+  // (xem IosEmulatorData / AresDataInstaller). Nhánh PLATFORM_MACOS gốc bỏ qua biến này nên trên iOS
+  // ares sẽ tra nhầm ~/Library/Application Support thay vì thư mục app đã cài .bml. macOS desktop
+  // thường không đặt biến này nên hành vi cũ giữ nguyên.
   string result;
   if(const char* env = getenv("XDG_DATA_HOME")) {
     result = string(env);
   } else {
-    result = {Path::user(), ".local/share/"};
-  }
+  #if defined(PLATFORM_WINDOWS)
+  wchar_t path[PATH_MAX] = L"";
+  SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, path);
+  result = (const char*)utf8_t(path);
+  result.transform("\\", "/");
+  #elif defined(PLATFORM_MACOS)
+  result = {Path::user(), "Library/Application Support/"};
+  #else
+  result = {Path::user(), ".local/share/"};
   #endif
+  }
   if(!result) result = ".";
   if(!result.endsWith("/")) result.append("/");
   return result;

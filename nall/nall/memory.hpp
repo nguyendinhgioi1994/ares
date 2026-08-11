@@ -195,8 +195,15 @@ template<u32 size, typename T> auto writem(void* target, T data) -> void {
   for(s32 n = size - 1; n >= 0; n--) *p++ = data >> n * 8;
 }
 
+#if defined(PLATFORM_MACOS)
+  #include <TargetConditionals.h>
+#endif
+
 inline auto jitprotect(bool executable) -> void {
-  #if defined(PLATFORM_MACOS)
+  // nall xếp iOS vào PLATFORM_MACOS (không có nhánh iOS riêng), nhưng pthread_jit_write_protect_np
+  // KHÔNG có trên iOS (JIT bị cấm). Các lõi ta chạy (NES/SNES/Genesis) là interpreter nên không
+  // bao giờ gọi tới đường JIT — bỏ hẳn W^X toggle này trên iOS là an toàn và cần thiết để biên dịch.
+  #if defined(PLATFORM_MACOS) && !TARGET_OS_IPHONE
   if(__builtin_available(macOS 11.0, *)) {
     static thread_local s32 depth = 0;
     if(!executable &&   depth++ == 0
