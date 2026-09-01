@@ -87,7 +87,12 @@ auto LSPC::render(n9 y) -> void {
     n4  palette     = attributes.bit(12,15);
     n13 pramAddress = io.pramBank << 12 | palette << 4;
     n17 tileAddress = tileNumber << 5 | x << 2 & 24 ^ 16 | y & 7;
-    n8  tileData    = cartridge.readS(tileAddress);
+    //REG_BRDFIX/REG_CRTFIX select which fix ROM feeds this layer: the MVS board's own
+    //SFIX (used for BIOS menus and the service screens) or the cartridge S ROM (used by
+    //the game). Ignoring the select draws BIOS text out of the game's tiles.
+    n8  tileData    = cpu.io.fixSelect == 0 && system.srom
+                    ? system.srom[tileAddress >> 1].byte(tileAddress & 1)
+                    : cartridge.readS(tileAddress);
     n4  color       = tileData >> (x & 1) * 4;
     if(color) {
       output[x] = io.shadow << 16 | pram[pramAddress | color];

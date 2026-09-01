@@ -2,7 +2,8 @@ struct System {
   Node::System node;
   VFS::Pak pak;
   Memory::Readable<n16> bios;
-  Memory::Readable<n16> srom;
+  Memory::Readable<n16> srom;   //SFIX: fix layer tiles the BIOS draws with (MVS only)
+  Memory::Readable<n8 > m1rom;  //SM1: Z80 program the BIOS drives sound with (MVS only)
   Memory::Writable<n16> wram;
   Memory::Writable<n16> sram;  //MVS only
 

@@ -117,6 +117,13 @@ auto System::power(bool reset) -> void {
         srom.program(address, fp->readl(2L));
       }
     }
+
+    if(auto fp = pak->read("sound.rom")) {
+      m1rom.allocate(fp->size());
+      for(auto address : range(m1rom.size())) {
+        m1rom.program(address, fp->read());
+      }
+    }
   }
 
   if(cartridge.node) cartridge.power();

@@ -1,9 +1,17 @@
+//REG_BRDFIX/REG_CRTFIX switch the Z80's program bus between the MVS board's own SM1 ROM
+//(which speaks the BIOS boot protocol) and the cartridge M1 ROM (the game's sound driver).
+//With no SM1 loaded this falls back to the cartridge, which is how ares behaved before.
+auto APU::readProgram(n32 address) -> n8 {
+  if(cpu.io.fixSelect == 0 && system.m1rom) return system.m1rom[address];
+  return cartridge.readM(address);
+}
+
 auto APU::read(n16 address) -> n8 {
-  if(address <= 0x7fff) return cartridge.readM(address);
-  if(address <= 0xbfff) return cartridge.readM(rom.bankA << 14 | n14(address));
-  if(address <= 0xdfff) return cartridge.readM(rom.bankB << 13 | n13(address));
-  if(address <= 0xefff) return cartridge.readM(rom.bankC << 12 | n12(address));
-  if(address <= 0xf7ff) return cartridge.readM(rom.bankD << 11 | n11(address));
+  if(address <= 0x7fff) return readProgram(address);
+  if(address <= 0xbfff) return readProgram(rom.bankA << 14 | n14(address));
+  if(address <= 0xdfff) return readProgram(rom.bankB << 13 | n13(address));
+  if(address <= 0xefff) return readProgram(rom.bankC << 12 | n12(address));
+  if(address <= 0xf7ff) return readProgram(rom.bankD << 11 | n11(address));
   if(address <= 0xffff) return ram[address & 0x7ff];
   unreachable;
 }

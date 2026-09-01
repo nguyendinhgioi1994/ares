@@ -32,6 +32,7 @@ struct APU : Z80, Z80::Bus, Thread {
   auto power(bool reset) -> void;
 
   //memory.cpp
+  auto readProgram(n32 address) -> n8;
   auto read(n16 address) -> n8 override;
   auto write(n16 address, n8 data) -> void override;
 
