@@ -2,6 +2,8 @@
 // See https://github.com/mamedev/mame/tree/master/src/devices/bus/neogeo
 // and the MAME section in LICENCE in the ares license text.
 
+#include "neo-geo-prot.hpp"
+
 struct NeoGeo : Mame {
   auto name() -> string override { return "Neo Geo"; }
   auto extensions() -> std::vector<string> override { return {"ng"}; }
@@ -13,6 +15,10 @@ struct NeoGeo : Mame {
   auto decrypt(std::vector<u8>& p, std::vector<u8>& m, std::vector<u8>& c, std::vector<u8>& s, std::vector<u8>& vA, std::vector<u8>& vB) -> void;
   auto decryptCmc42(std::vector<u8>& c , std::vector<u8>& s, u8 key) -> void;
   auto decryptCmc50(std::vector<u8>& c , std::vector<u8>& s, std::vector<u8>& m, u8 key) -> void;
+  auto decryptProtected(std::vector<u8>& p, std::vector<u8>& m, std::vector<u8>& c, std::vector<u8>& s, std::vector<u8>& vA) -> bool;
+  auto padToRegion(std::vector<u8>& data, string region) -> void;
+  auto useCmc42Tables() -> void;
+  auto useCmc50Tables() -> void;
   auto loadCmcFixedRom(std::vector<u8>& c, std::vector<u8>& s) -> void;
   auto decryptCmcGraphics(std::vector<u8>& c, u8 key) -> void;
   auto decryptCmcGraphicsInternal(u8 *r0, u8 *r1, u8 c0,  u8 c1, u8 *table0hi,u8 *table0lo,
@@ -151,7 +157,115 @@ auto NeoGeo::analyze(std::vector<u8>& p, std::vector<u8>& m, std::vector<u8>& c,
   return manifest;
 }
 
+auto NeoGeo::padToRegion(std::vector<u8>& data, string region) -> void {
+  //MAME decrypts whole ROM regions, and several routines read or write past the last loaded chip.
+  auto size = info[{"game/", region, "/size"}].natural();
+  if(size > data.size()) data.resize(size);
+}
+
+auto NeoGeo::useCmc42Tables() -> void {
+  cmc.type0_t03          = kof99_type0_t03;
+  cmc.type0_t12          = kof99_type0_t12;
+  cmc.type1_t03          = kof99_type1_t03;
+  cmc.type1_t12          = kof99_type1_t12;
+  cmc.address_8_15_xor1  = kof99_address_8_15_xor1;
+  cmc.address_8_15_xor2  = kof99_address_8_15_xor2;
+  cmc.address_16_23_xor1 = kof99_address_16_23_xor1;
+  cmc.address_16_23_xor2 = kof99_address_16_23_xor2;
+  cmc.address_0_7_xor    = kof99_address_0_7_xor;
+}
+
+auto NeoGeo::useCmc50Tables() -> void {
+  cmc.type0_t03          = kof2000_type0_t03;
+  cmc.type0_t12          = kof2000_type0_t12;
+  cmc.type1_t03          = kof2000_type1_t03;
+  cmc.type1_t12          = kof2000_type1_t12;
+  cmc.address_8_15_xor1  = kof2000_address_8_15_xor1;
+  cmc.address_8_15_xor2  = kof2000_address_8_15_xor2;
+  cmc.address_16_23_xor1 = kof2000_address_16_23_xor1;
+  cmc.address_16_23_xor2 = kof2000_address_16_23_xor2;
+  cmc.address_0_7_xor    = kof2000_address_0_7_xor;
+}
+
+//Boards whose descrambling order and parameters follow MAME's decrypt_all() for the same slot.
+auto NeoGeo::decryptProtected(std::vector<u8>& p, std::vector<u8>& m, std::vector<u8>& c, std::vector<u8>& s, std::vector<u8>& vA) -> bool {
+  using namespace NeoGeoProt;
+  auto b = board();
+  if(!(b.beginsWith("sma_") || b.beginsWith("pvc_") || b.beginsWith("pcm2_") || b.beginsWith("k2k2_")
+    || b.beginsWith("boot_") || b == "rom_kof98")) return false;
+
+  padToRegion(p, "maincpu");
+  padToRegion(m, info["game/audiocpu"] ? "audiocpu" : "audiocrypt");
+  padToRegion(c, "sprites");
+  padToRegion(s, "fixed");
+  padToRegion(vA, "ymsnd-adpcma");
+
+  //68000 routines run on little-endian words, see neo-geo-prot.hpp.
+  auto program = [&](auto routine) {
+    swapWordBytes(p);
+    routine(p);
+    swapWordBytes(p);
+  };
+  auto cmc42Gfx = [&](u8 key) { useCmc42Tables(); decryptCmcGraphics(c, key); };
+  auto cmc50Gfx = [&](u8 key) { useCmc50Tables(); decryptCmcGraphics(c, key); };
+  auto sfix = [&] { loadCmcFixedRom(c, s); };
+  auto music = [&] { decryptCmcMusic(m); };
+
+  //SMA
+  if(b == "sma_kof99"  ) { program(kof99Decrypt68k);   cmc42Gfx(0x00); sfix(); return true; }
+  if(b == "sma_garou"  ) { program(garouDecrypt68k);   cmc42Gfx(0x06); sfix(); return true; }
+  if(b == "sma_garouh" ) { program(garouhDecrypt68k);  cmc42Gfx(0x06); sfix(); return true; }
+  if(b == "sma_mslug3" ) { program(mslug3Decrypt68k);  cmc42Gfx(0xad); sfix(); return true; }
+  if(b == "sma_mslug3a") { program(mslug3aDecrypt68k); cmc42Gfx(0xad); sfix(); return true; }
+  if(b == "sma_kof2k"  ) { program(kof2000Decrypt68k); music(); cmc50Gfx(0x00); sfix(); return true; }
+  //PCM2
+  if(b == "pcm2_mslug4") { music(); cmc50Gfx(0x31); sfix(); pcm2Decrypt(vA,  8); return true; }
+  if(b == "pcm2_ms4p"  ) { music(); cmc50Gfx(0x31);         pcm2Decrypt(vA,  8); return true; }
+  if(b == "pcm2_rotd"  ) { music(); cmc50Gfx(0x3f); sfix(); pcm2Decrypt(vA, 16); return true; }
+  if(b == "pcm2_pnyaa" ) { music(); cmc50Gfx(0x2e); sfix(); pcm2Decrypt(vA,  4); return true; }
+  //KOF2002 type
+  if(b == "k2k2_kof2k2") { program(kof2002Decrypt68k);  music(); cmc50Gfx(0xec); sfix(); pcm2Swap(vA, 0); return true; }
+  if(b == "k2k2_kf2k2p") { program(kof2002Decrypt68k);  music(); cmc50Gfx(0xec);         pcm2Swap(vA, 0); return true; }
+  if(b == "k2k2_matrim") { program(kof2002Decrypt68k);  music(); cmc50Gfx(0x6a); sfix(); pcm2Swap(vA, 1); return true; }
+  if(b == "k2k2_samsh5") { program(samsho5Decrypt68k);  music(); cmc50Gfx(0x0f); sfix(); pcm2Swap(vA, 4); return true; }
+  if(b == "k2k2_sams5s") { program(samsh5spDecrypt68k); music(); cmc50Gfx(0x0d); sfix(); pcm2Swap(vA, 6); return true; }
+  //PVC
+  if(b == "pvc_mslug5" ) { program(mslug5Decrypt68k);   pcm2Swap(vA, 2); music(); cmc50Gfx(0x19); sfix(); return true; }
+  if(b == "pvc_svc"    ) { program(svcDecrypt68k);      pcm2Swap(vA, 3); music(); cmc50Gfx(0x57); sfix(); return true; }
+  if(b == "pvc_kf2k3"  ) { program(kof2003Decrypt68k);  pcm2Swap(vA, 5); music(); cmc50Gfx(0x9d); sfix(); return true; }
+  if(b == "pvc_kf2k3h" ) { program(kof2003hDecrypt68k); pcm2Swap(vA, 5); music(); cmc50Gfx(0x9d); sfix(); return true; }
+  //KOF98
+  if(b == "rom_kof98"  ) { program(kof98Decrypt68k); return true; }
+  //bootlegs
+  if(b == "boot_garoubl" ) { sxDecrypt(s, 2); cxDecrypt(c); return true; }
+  if(b == "boot_kof97oro") { program(kof97oroDecode); sxDecrypt(s, 1); cxDecrypt(c); return true; }
+  if(b == "boot_kf10thep") { program(kf10thepDecrypt); sxDecrypt(s, 1); return true; }
+  if(b == "boot_kf2k5uni") { program(kf2k5uniDecrypt); kf2k5uniSxDecrypt(s); kf2k5uniMxDecrypt(m); return true; }
+  if(b == "boot_kf2k4se" ) { program(kof2k4seDecrypt); return true; }
+  if(b == "boot_lans2004") { program(lans2004Decrypt68k); lans2004VxDecrypt(vA); sxDecrypt(s, 1); cxDecrypt(c); return true; }
+  if(b == "boot_samsho5b") { program(samsho5bDecrypt68k); samsho5bVxDecrypt(vA); sxDecrypt(s, 1); cxDecrypt(c); return true; }
+  if(b == "boot_mslug3b6") { sxDecrypt(s, 2); cmc42Gfx(0xad); return true; }
+  if(b == "boot_ms5plus" ) { music(); cmc50Gfx(0x19); pcm2Swap(vA, 2); sxDecrypt(s, 1); return true; }
+  if(b == "boot_mslug5b" ) { mslug5bVxDecrypt(vA); sxDecrypt(s, 2); mslug5bCxDecrypt(c); return true; }
+  if(b == "boot_kog"     ) { program(kogDecrypt68k); sxDecrypt(s, 1); cxDecrypt(c); return true; }
+  if(b == "boot_svcboot" ) { program(svcbootDecrypt68k); svcbootCxDecrypt(c); return true; }
+  if(b == "boot_svcplus" ) { program(svcplusDecrypt68k); svcbootCxDecrypt(c); sxDecrypt(s, 1); program(svcplusHack); return true; }
+  if(b == "boot_svcplusa") { program(svcplusaDecrypt68k); svcbootCxDecrypt(c); program(svcplusHack); return true; }
+  if(b == "boot_svcsplus") { program(svcsplusDecrypt68k); sxDecrypt(s, 2); svcbootCxDecrypt(c); program(svcsplusHack); return true; }
+  if(b == "boot_kf2k2b"  ) {
+    program(kof2002Decrypt68k); pcm2Swap(vA, 0); music();
+    kof2002bGfxDecrypt(c.data(), std::min<u32>(c.size(), 0x4000000));
+    kof2002bGfxDecrypt(s.data(), std::min<u32>(s.size(), 0x20000));
+    return true;
+  }
+  if(b == "boot_kf2k2mp" ) { program(kf2k2mpDecrypt);  pcm2Swap(vA, 0); music(); sxDecrypt(s, 2); cmc50Gfx(0xec); return true; }
+  if(b == "boot_kf2k2mp2") { program(kf2k2mp2Decrypt); pcm2Swap(vA, 0); music(); sxDecrypt(s, 1); cmc50Gfx(0xec); return true; }
+  return false;
+}
+
 auto NeoGeo::decrypt(std::vector<u8>& p, std::vector<u8>& m, std::vector<u8>& c, std::vector<u8>& s, std::vector<u8>& vA, std::vector<u8>& vB) -> void {
+  if(decryptProtected(p, m, c, s, vA)) return;
+
   //cmc42
   if(board() == "cmc42_bangbead") return decryptCmc42(c, s, 0xf8);
   if(board() == "cmc42_ganryu"  ) return decryptCmc42(c, s, 0x07);

@@ -11,6 +11,7 @@ struct Cartridge {
   auto allocate(Node::Port) -> Node::Peripheral;
   auto connect() -> void;
   auto disconnect() -> void;
+  static auto fixedBankType(string name) -> u32;
 
   auto save() -> void;
   auto power() -> void;

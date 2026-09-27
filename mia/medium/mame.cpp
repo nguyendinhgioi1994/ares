@@ -33,6 +33,19 @@ auto Mame::loadRoms(string location, Markup::Node& info, string sectionName) -> 
       auto writeOffset = section["offset"].natural();
       auto size = section["size"].natural();
 
+      //ROM_LOAD32_WORD_SWAP: every 4 region bytes take one file word, byte-swapped; the other two
+      //bytes belong to a second chip loaded at offset + 2 (kof2003, mslug5, svc and prototypes).
+      if(loadType == "load32_word_swap") {
+        auto end = writeOffset + (size / 2 - 1) * 4 + 2;
+        if(output.size() < end) output.resize(end);
+        for(u32 index = 0; index + 1 < size; index += 2) {
+          output[writeOffset + index * 2 + 0] = input[readOffset + index + 1];
+          output[writeOffset + index * 2 + 1] = input[readOffset + index + 0];
+        }
+        readOffset += size;
+        continue;
+      }
+
       auto startIndex = 0;
       auto increment = 1;
       if(loadType == "load16_byte") {
@@ -42,6 +55,12 @@ auto Mame::loadRoms(string location, Markup::Node& info, string sectionName) -> 
           startIndex = 1;
           writeOffset--;
         }
+      }
+      if(loadType == "load32_byte") {
+        increment = 4;
+        size *= 4;
+        startIndex = writeOffset & 3;
+        writeOffset &= ~3;
       }
 
       if(output.size() < writeOffset + size) output.resize(writeOffset + size);

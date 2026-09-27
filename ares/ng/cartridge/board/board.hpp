@@ -24,6 +24,11 @@ struct Interface {
   auto save(Memory::Writable<n8>&, string name) -> bool;
 
   Cartridge& cartridge;
+
+  //How the fix layer pages through an S ROM larger than 128 KiB (MAME FIX_BANKTYPE_*):
+  //0 = none, 1 = Garou / Metal Slug 3 per-row bank table, 2 = KOF2000 per-tile bank bits.
+  u32 fixedBankType = 0;
+  u32 staticSize = 0;
 };
 
 }

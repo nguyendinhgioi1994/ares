@@ -18,13 +18,38 @@ auto Cartridge::connect() -> void {
   information.title = pak->attribute("title");
   information.board = pak->attribute("board");
 
-  if(information.board == "rom_mslugx") board = std::make_unique<Board::MSlugX>(*this);
-  if(information.board == "cmc50_jockeygp") board = std::make_unique<Board::JockeyGP>(*this);
+  using Kind = Board::Protected::Kind;
+  auto protectedBoard = [&](Kind kind) { board = std::make_unique<Board::Protected>(*this, kind); };
+  auto& name = information.board;
+  if(name == "rom_mslugx") board = std::make_unique<Board::MSlugX>(*this);
+  if(name == "cmc50_jockeygp") board = std::make_unique<Board::JockeyGP>(*this);
+  if(name == "rom_kof98") protectedBoard(Kind::Kof98);
+  if(name == "sma_kof99") protectedBoard(Kind::Kof99);
+  if(name == "sma_garou") protectedBoard(Kind::Garou);
+  if(name == "sma_garouh") protectedBoard(Kind::GarouH);
+  if(name == "sma_mslug3") protectedBoard(Kind::MSlug3);
+  if(name == "sma_mslug3a") protectedBoard(Kind::MSlug3A);
+  if(name == "sma_kof2k") protectedBoard(Kind::Kof2000);
+  if(name.beginsWith("pvc_") || name == "boot_svcboot" || name == "boot_svcsplus") protectedBoard(Kind::Pvc);
+  if(name == "boot_ms5plus") protectedBoard(Kind::MS5Plus);
+  if(name == "boot_kog") protectedBoard(Kind::Kog);
   if(!board) board = std::make_unique<Board::Rom>(*this);
   board->pak = pak;
   board->load();
+  board->fixedBankType = fixedBankType(name);
+  if(auto fp = pak->read("static.rom")) board->staticSize = fp->size();
 
   power();
+}
+
+//MAME get_fixed_bank_type() of the matching neogeo cart device.
+auto Cartridge::fixedBankType(string name) -> u32 {
+  if(name == "cmc50_kof2000n" || name == "sma_kof2k" || name == "k2k2_matrim") return 2;
+  if(name == "pvc_svc" || name == "pvc_kf2k3" || name == "pvc_kf2k3h") return 2;
+  if(name.beginsWith("cmc42_") || name.beginsWith("cmc50_") || name.beginsWith("sma_")) return 1;
+  if(name == "pcm2_mslug4" || name == "pcm2_rotd" || name == "pcm2_pnyaa") return 1;
+  if(name == "k2k2_samsh5" || name == "k2k2_sams5s" || name == "pvc_mslug5" || name == "boot_ms5plus") return 1;
+  return 0;
 }
 
 auto Cartridge::disconnect() -> void {

@@ -81,18 +81,49 @@ auto LSPC::render(n9 y) -> void {
     }
   }
 
+  //Cartridges with an S ROM larger than 128 KiB page the fix layer (MAME neosprite_base_device::
+  //draw_fixed_layer). Type 1 (Garou, Metal Slug 3 and most CMC games) keeps one bank per row in a
+  //table written into fix RAM columns 40 and 44; type 2 (KOF2000, SVC, KOF2003) packs two bank bits
+  //per tile into the same area.
+  const bool cartridgeFix = !(cpu.io.fixSelect == 0 && system.srom);
+  const u32 bankType = cartridgeFix && cartridge.board && cartridge.board->staticSize > 0x20000
+                     ? cartridge.board->fixedBankType : 0;
+  const u32 row = y >> 3;
+  u32 rowBank = 0;
+  if(bankType == 1) {
+    u32 offsets[34] = {};
+    u32 bank = 0;
+    u32 k = 0;
+    u32 line = 0;
+    while(line < 32) {
+      if(vram[0x7500 + k] == 0x0200 && (vram[0x7580 + k] & 0xff00) == 0xff00) {
+        bank = vram[0x7580 + k] & 3;
+        offsets[line++] = bank;
+      }
+      offsets[line++] = bank;
+      k += 2;
+    }
+    rowBank = offsets[(row - 2) & 31] ^ 3;
+  }
+
   for(u32 x : range(320)) {
     n16 attributes  = vram[0x7000 + (x >> 3) * 0x20 + (y >> 3)];
     n12 tileNumber  = attributes.bit( 0,11);
     n4  palette     = attributes.bit(12,15);
     n13 pramAddress = io.pramBank << 12 | palette << 4;
     n17 tileAddress = tileNumber << 5 | x << 2 & 24 ^ 16 | y & 7;
+    u32 bank = 0;
+    if(bankType == 1) bank = rowBank;
+    if(bankType == 2) {
+      u32 column = x >> 3;
+      bank = ((vram[0x7500 + ((row - 1) & 31) + 32 * (column / 6)] >> (5 - column % 6) * 2) & 3) ^ 3;
+    }
     //REG_BRDFIX/REG_CRTFIX select which fix ROM feeds this layer: the MVS board's own
     //SFIX (used for BIOS menus and the service screens) or the cartridge S ROM (used by
     //the game). Ignoring the select draws BIOS text out of the game's tiles.
-    n8  tileData    = cpu.io.fixSelect == 0 && system.srom
+    n8  tileData    = !cartridgeFix
                     ? system.srom[tileAddress >> 1].byte(tileAddress & 1)
-                    : cartridge.readS(tileAddress);
+                    : cartridge.readS(bank << 17 | tileAddress);
     n4  color       = tileData >> (x & 1) * 4;
     if(color) {
       output[x] = io.shadow << 16 | pram[pramAddress | color];
